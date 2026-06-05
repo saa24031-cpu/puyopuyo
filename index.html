@@ -1,0 +1,1439 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Puyo Puyo VS COM - Pro AI Edition</title>
+    <style>
+        :root {
+            --bg-color: #0f172a;
+            --panel-color: #1e293b;
+            --accent-color: #f43f5e;
+            --text-color: #f8fafc;
+            --puyo-red: #ef4444;
+            --puyo-blue: #3b82f6;
+            --puyo-green: #10b981;
+            --puyo-yellow: #eab308;
+            --puyo-garbage: #94a3b8;
+        }
+
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            font-family: 'Helvetica Neue', Arial, 'Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            overflow: hidden;
+            touch-action: none;
+            padding: 10px;
+        }
+
+        h1 {
+            font-size: 1.6rem;
+            margin-bottom: 8px;
+            text-align: center;
+            text-shadow: 0 0 10px rgba(244, 63, 94, 0.5);
+            letter-spacing: 2px;
+        }
+
+        /* ゲームコンテナ */
+        .game-wrapper {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 12px;
+            width: 100%;
+            max-width: 900px;
+            position: relative;
+        }
+
+        /* 2つのボードを並べるコンテナ */
+        .boards-container {
+            display: flex;
+            flex-direction: row;
+            justify-content: center;
+            align-items: flex-start;
+            gap: 16px;
+            width: 100%;
+        }
+
+        /* プレイヤー、COMごとの個別エリア */
+        .player-area {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            background: var(--panel-color);
+            padding: 12px;
+            border-radius: 16px;
+            box-shadow: 0 10px 25px rgba(0, 0, 0, 0.4);
+            border: 2px solid rgba(255, 255, 255, 0.05);
+            position: relative;
+            flex: 1;
+            max-width: 320px;
+        }
+
+        .player-area.player-turn {
+            border-color: #3b82f6;
+            box-shadow: 0 0 15px rgba(59, 130, 246, 0.3);
+        }
+
+        .player-area.com-turn {
+            border-color: #ef4444;
+            box-shadow: 0 0 15px rgba(239, 68, 68, 0.3);
+        }
+
+        .player-header {
+            width: 100%;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 6px;
+            font-weight: bold;
+            font-size: 0.9rem;
+        }
+
+        .label-player { color: #3b82f6; }
+        .label-com { color: #ef4444; }
+
+        /* おじゃま予告エリア */
+        .garbage-warning-bar {
+            display: flex;
+            gap: 3px;
+            height: 16px;
+            align-items: center;
+            background: rgba(0, 0, 0, 0.3);
+            padding: 2px 6px;
+            border-radius: 8px;
+            min-width: 80px;
+            justify-content: flex-end;
+        }
+
+        .garbage-dot {
+            width: 10px;
+            height: 10px;
+            background: var(--puyo-garbage);
+            border-radius: 50%;
+            box-shadow: 0 0 2px rgba(255, 255, 255, 0.8);
+        }
+
+        /* 描画ラッパー */
+        .board-canvas-wrapper {
+            position: relative;
+            width: 100%;
+        }
+
+        canvas.game-board {
+            background-color: #020617;
+            border-radius: 8px;
+            display: block;
+            border: 2px solid #334155;
+            width: 100%;
+            height: auto;
+            aspect-ratio: 6 / 12;
+        }
+
+        /* NEXTエリア（ボードの横に配置） */
+        .next-preview-box {
+            position: absolute;
+            right: -42px;
+            top: 10px;
+            background: rgba(15, 23, 42, 0.9);
+            border: 2px solid #475569;
+            border-radius: 6px;
+            padding: 4px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 2px;
+            z-index: 5;
+        }
+
+        .next-preview-box span {
+            font-size: 0.55rem;
+            color: #94a3b8;
+            font-weight: bold;
+        }
+
+        canvas.next-canvas {
+            background-color: #020617;
+            border-radius: 4px;
+            display: block;
+        }
+
+        /* 情報フッター */
+        .info-bar {
+            display: flex;
+            justify-content: space-between;
+            width: 100%;
+            margin-top: 8px;
+            font-size: 0.8rem;
+            background: rgba(15, 23, 42, 0.6);
+            padding: 6px 10px;
+            border-radius: 8px;
+        }
+
+        .info-bar span {
+            font-family: monospace;
+            font-weight: bold;
+            color: #fbbf24;
+        }
+
+        /* モーダル */
+        .modal-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(15, 23, 42, 0.9);
+            backdrop-filter: blur(4px);
+            border-radius: 16px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 20;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.3s ease;
+        }
+
+        .modal-overlay.active {
+            opacity: 1;
+            pointer-events: auto;
+        }
+
+        .modal-title {
+            font-size: 2rem;
+            color: var(--accent-color);
+            margin-bottom: 8px;
+            font-weight: bold;
+            text-shadow: 0 0 15px rgba(244, 63, 94, 0.6);
+            text-align: center;
+        }
+
+        .modal-desc {
+            font-size: 1rem;
+            color: #cbd5e1;
+            margin-bottom: 20px;
+            text-align: center;
+        }
+
+        /* 難易度選択UIのスタイル */
+        .difficulty-container {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 24px;
+            width: 100%;
+            max-width: 280px;
+            justify-content: center;
+        }
+
+        .diff-btn {
+            flex: 1;
+            background: rgba(255, 255, 255, 0.1);
+            border: 2px solid #475569;
+            color: #cbd5e1;
+            padding: 8px 0;
+            font-size: 0.9rem;
+            font-weight: bold;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+
+        .diff-btn:hover {
+            background: rgba(255, 255, 255, 0.15);
+            color: white;
+        }
+
+        .diff-btn.active[data-diff="easy"] {
+            background: #10b981;
+            border-color: #10b981;
+            color: white;
+            box-shadow: 0 0 10px rgba(16, 185, 129, 0.4);
+        }
+
+        .diff-btn.active[data-diff="normal"] {
+            background: #3b82f6;
+            border-color: #3b82f6;
+            color: white;
+            box-shadow: 0 0 10px rgba(59, 130, 246, 0.4);
+        }
+
+        .diff-btn.active[data-diff="hard"] {
+            background: #ef4444;
+            border-color: #ef4444;
+            color: white;
+            box-shadow: 0 0 10px rgba(239, 68, 68, 0.4);
+        }
+
+        .btn {
+            background-color: var(--accent-color);
+            color: white;
+            border: none;
+            padding: 10px 24px;
+            font-size: 1rem;
+            font-weight: bold;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            box-shadow: 0 4px 12px rgba(244, 63, 94, 0.4);
+        }
+
+        .btn:hover {
+            background-color: #fb7185;
+            transform: translateY(-1px);
+        }
+
+        /* 操作説明 */
+        .controls-info {
+            font-size: 0.75rem;
+            color: #64748b;
+            text-align: center;
+            line-height: 1.4;
+            margin-top: 4px;
+        }
+
+        /* スマホ用キーパッド */
+        .mobile-controller {
+            display: none;
+            grid-template-columns: repeat(5, 1fr);
+            gap: 6px;
+            width: 100%;
+            max-width: 500px;
+            margin-top: 8px;
+            padding: 0 4px;
+        }
+
+        .touch-key {
+            background: rgba(51, 65, 85, 0.7);
+            border: 1.5px solid #475569;
+            color: white;
+            border-radius: 10px;
+            padding: 14px 0;
+            font-size: 1.1rem;
+            font-weight: bold;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            touch-action: manipulation;
+        }
+
+        .touch-key:active {
+            background: var(--accent-color);
+            border-color: #fb7185;
+        }
+
+        /* モバイルレイアウト */
+        @media (max-width: 767px) {
+            .boards-container {
+                gap: 8px;
+            }
+            .player-area {
+                padding: 6px;
+                border-radius: 10px;
+            }
+            .player-header {
+                font-size: 0.75rem;
+                margin-bottom: 4px;
+            }
+            .garbage-warning-bar {
+                height: 12px;
+                min-width: 50px;
+                padding: 1px 4px;
+            }
+            .garbage-dot {
+                width: 7px;
+                height: 7px;
+            }
+            .next-preview-box {
+                right: -2px;
+                top: -26px;
+                flex-direction: row;
+                padding: 2px;
+                gap: 2px;
+            }
+            .next-preview-box span {
+                display: none;
+            }
+            canvas.next-canvas {
+                width: 14px;
+                height: 28px;
+            }
+            .info-bar {
+                padding: 4px 6px;
+                font-size: 0.65rem;
+                margin-top: 4px;
+            }
+            .mobile-controller {
+                display: grid;
+            }
+            .controls-info {
+                display: none;
+            }
+            h1 {
+                font-size: 1.3rem;
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <h1>PUYO VS COM</h1>
+
+    <div class="game-wrapper">
+        <!-- ボードコンテナ -->
+        <div class="boards-container">
+            
+            <!-- プレイヤー -->
+            <div class="player-area player-turn" id="area-player">
+                <div class="player-header">
+                    <span class="label-player">PLAYER</span>
+                    <!-- おじゃま予告 -->
+                    <div class="garbage-warning-bar" id="warning-player"></div>
+                </div>
+                
+                <div class="board-canvas-wrapper">
+                    <canvas id="board-player" class="game-board"></canvas>
+                    
+                    <!-- NEXT -->
+                    <div class="next-preview-box">
+                        <span>NEXT</span>
+                        <canvas id="next-player" class="next-canvas" width="30" height="60"></canvas>
+                    </div>
+                </div>
+
+                <div class="info-bar">
+                    <div>SCORE: <span id="score-player">0</span></div>
+                    <div>CHAIN: <span id="chain-player">0</span></div>
+                </div>
+            </div>
+
+            <!-- COM (AI) -->
+            <div class="player-area com-turn" id="area-com">
+                <div class="player-header">
+                    <span class="label-com">COM (AI)</span>
+                    <!-- おじゃま予告 -->
+                    <div class="garbage-warning-bar" id="warning-com"></div>
+                </div>
+                
+                <div class="board-canvas-wrapper">
+                    <canvas id="board-com" class="game-board"></canvas>
+                    
+                    <!-- NEXT -->
+                    <div class="next-preview-box">
+                        <span>NEXT</span>
+                        <canvas id="next-com" class="next-canvas" width="30" height="60"></canvas>
+                    </div>
+                </div>
+
+                <div class="info-bar">
+                    <div>SCORE: <span id="score-com">0</span></div>
+                    <div>CHAIN: <span id="chain-com">0</span></div>
+                </div>
+            </div>
+
+        </div>
+
+        <!-- オーバーレイモーダル -->
+        <div id="game-modal" class="modal-overlay active">
+            <div id="modal-title" class="modal-title">PUYO VS COM</div>
+            <div id="modal-desc" class="modal-desc">思考AI対戦モード</div>
+
+            <!-- 難易度選択UI -->
+            <div class="difficulty-container" id="difficulty-selector">
+                <button class="diff-btn" data-diff="easy">やさしい</button>
+                <button class="diff-btn active" data-diff="normal">ふつう</button>
+                <button class="diff-btn" data-diff="hard">つよい</button>
+            </div>
+
+            <button id="start-btn" class="btn">対戦開始</button>
+        </div>
+    </div>
+
+    <!-- キーボード操作ガイド -->
+    <div class="controls-info">
+        操作方法:<br>
+        【← / →】左右移動 &nbsp;&nbsp; 【↓】高速落下<br>
+        【Z】左回転 (反時計回り) &nbsp;&nbsp; 【X】右回転 (時計回り)
+    </div>
+
+    <!-- スマホ操作コントローラー -->
+    <div class="mobile-controller">
+        <div class="touch-key" id="btn-left">←</div>
+        <div class="touch-key" id="btn-rot-l">Z</div>
+        <div class="touch-key" id="btn-rot-r">X</div>
+        <div class="touch-key" id="btn-right">→</div>
+        <div class="touch-key" id="btn-down">↓</div>
+    </div>
+
+    <script>
+        // --- 定数・ゲームパラメータ ---
+        const COLS = 6;
+        const ROWS = 12;
+        const GHOST_ROWS = 1; // 窒息防止スペース行
+        const TOTAL_ROWS = ROWS + GHOST_ROWS;
+        
+        let BLOCK_SIZE = 30; // 基本ぷよサイズ（レスポンシブで再計算）
+
+        // 色の指定
+        const COLORS = {
+            0: null,
+            1: '#ef4444', // 赤
+            2: '#3b82f6', // 青
+            3: '#10b981', // 緑
+            4: '#eab308', // 黄
+            5: '#94a3b8'  // おじゃまぷよ (グレー)
+        };
+
+        // ゲームステート
+        const STATE = {
+            PLAYING: 'playing',
+            DROPPING: 'dropping',
+            CLEARING: 'clearing',
+            GARBAGE: 'garbage',
+            GAME_OVER: 'gameover'
+        };
+
+        // 難易度パラメータ設定（AIの動作と落下インターバル）
+        const DIFFICULTY_SETTINGS = {
+            easy: {
+                dropInterval: 1000,    // 自動落下時間(ms)
+                aiDelay: 220,          // 各操作(キー入力)の間隔(ms)
+                thinkingDelay: 400,    // 新しいぷよが出現してから動き出すまでのディレイ(ms)
+                randomMoveChance: 0.35 // ランダムなミス挙動をする確率
+            },
+            normal: {
+                dropInterval: 700,
+                aiDelay: 110,
+                thinkingDelay: 150,
+                randomMoveChance: 0.08
+            },
+            hard: {
+                dropInterval: 450,
+                aiDelay: 40,           // 超高速でキーを動かす
+                thinkingDelay: 0,
+                randomMoveChance: 0    // ミスなし
+            }
+        };
+
+        // --- クラス定義 ---
+
+        class Puyo {
+            constructor(colorId) {
+                this.colorId = colorId || Math.floor(Math.random() * 4) + 1;
+                this.isMatched = false;
+                this.connects = { top: false, right: false, bottom: false, left: false };
+            }
+        }
+
+        class ActivePair {
+            constructor(nextColors) {
+                this.axis = new Puyo(nextColors ? nextColors.axis : null);
+                this.child = new Puyo(nextColors ? nextColors.child : null);
+                
+                this.axis.x = 2;
+                this.axis.y = GHOST_ROWS;
+                
+                this.child.x = 2;
+                this.child.y = GHOST_ROWS - 1;
+                
+                this.dir = 0; // 0:上, 1:右, 2:下, 3:左
+            }
+
+            getDirVector(dir) {
+                switch((dir + 4) % 4) {
+                    case 0: return { x: 0, y: -1 };
+                    case 1: return { x: 1, y: 0 };
+                    case 2: return { x: 0, y: 1 };
+                    case 3: return { x: -1, y: 0 };
+                }
+            }
+
+            isValidMove(ax, ay, dir, grid) {
+                const vec = this.getDirVector(dir);
+                const cx = ax + vec.x;
+                const cy = ay + vec.y;
+
+                if (ax < 0 || ax >= COLS || ay < 0 || ay >= TOTAL_ROWS) return false;
+                if (cx < 0 || cx >= COLS || cy < 0 || cy >= TOTAL_ROWS) return false;
+
+                if (grid[ay][ax] !== null) return false;
+                if (grid[cy][cx] !== null) return false;
+
+                return true;
+            }
+
+            moveLeft(grid) {
+                if (this.isValidMove(this.axis.x - 1, this.axis.y, this.dir, grid)) {
+                    this.axis.x--;
+                    this.child.x--;
+                    return true;
+                }
+                return false;
+            }
+
+            moveRight(grid) {
+                if (this.isValidMove(this.axis.x + 1, this.axis.y, this.dir, grid)) {
+                    this.axis.x++;
+                    this.child.x++;
+                    return true;
+                }
+                return false;
+            }
+
+            moveDown(grid) {
+                if (this.isValidMove(this.axis.x, this.axis.y + 1, this.dir, grid)) {
+                    this.axis.y++;
+                    this.child.y++;
+                    return true;
+                }
+                return false;
+            }
+
+            rotate(isClockwise, grid) {
+                const nextDir = (this.dir + (isClockwise ? 1 : -1) + 4) % 4;
+                
+                if (this.isValidMove(this.axis.x, this.axis.y, nextDir, grid)) {
+                    this.dir = nextDir;
+                    const vec = this.getDirVector(this.dir);
+                    this.child.x = this.axis.x + vec.x;
+                    this.child.y = this.axis.y + vec.y;
+                    return true;
+                }
+
+                // 壁蹴り（左右補正）
+                const kicks = [
+                    {dx: -1, dy: 0},
+                    {dx: 1, dy: 0},
+                    {dx: 0, dy: -1}
+                ];
+
+                for (let kick of kicks) {
+                    const nx = this.axis.x + kick.dx;
+                    const ny = this.axis.y + kick.dy;
+                    if (this.isValidMove(nx, ny, nextDir, grid)) {
+                        this.axis.x = nx;
+                        this.axis.y = ny;
+                        this.dir = nextDir;
+                        const vec = this.getDirVector(this.dir);
+                        this.child.x = this.axis.x + vec.x;
+                        this.child.y = this.axis.y + vec.y;
+                        return true;
+                    }
+                }
+                return false;
+            }
+        }
+
+        // --- ボード管理（プレイヤーおよびAIの共通クラス） ---
+        class BoardManager {
+            constructor(boardId, nextId, scoreId, chainId, warningId, isAI = false, difficulty = 'normal') {
+                this.canvas = document.getElementById(boardId);
+                this.ctx = this.canvas.getContext('2d');
+                this.nextCanvas = document.getElementById(nextId);
+                this.nextCtx = this.nextCanvas.getContext('2d');
+                
+                this.scoreEl = document.getElementById(scoreId);
+                this.chainEl = document.getElementById(chainId);
+                this.warningEl = document.getElementById(warningId);
+
+                this.isAI = isAI;
+                this.difficulty = difficulty;
+                this.opponent = null; // 対戦相手参照用
+
+                this.resizeCanvas();
+
+                this.grid = Array.from({ length: TOTAL_ROWS }, () => Array(COLS).fill(null));
+                
+                this.gameState = STATE.PLAYING;
+                this.score = 0;
+                this.chainCount = 0;
+                this.garbageCount = 0; // 受ける予定のおじゃまぷよ
+
+                const settings = DIFFICULTY_SETTINGS[this.difficulty];
+                this.dropInterval = isAI ? settings.dropInterval : 1000; // 自動落下時間
+                this.lastDropTime = 0;
+
+                this.activePair = null;
+                this.nextColors = this.getRandomColors();
+                this.clearedPuyos = [];
+                this.stateTimer = 0;
+
+                // --- AI操作コマンドキュー＆ターゲット設計 ---
+                this.aiActionCooldown = 0;
+                this.aiMovesQueue = []; // AIが実行するコマンドのリスト ['left', 'rot-r', etc]
+
+                this.spawnPair();
+            }
+
+            resizeCanvas() {
+                if (window.innerWidth < 767) {
+                    BLOCK_SIZE = Math.floor((window.innerWidth / 2 - 32) / COLS);
+                } else {
+                    BLOCK_SIZE = 30;
+                }
+                this.canvas.width = COLS * BLOCK_SIZE;
+                this.canvas.height = ROWS * BLOCK_SIZE;
+            }
+
+            getRandomColors() {
+                return {
+                    axis: Math.floor(Math.random() * 4) + 1,
+                    child: Math.floor(Math.random() * 4) + 1
+                };
+            }
+
+            spawnPair() {
+                this.activePair = new ActivePair(this.nextColors);
+                this.nextColors = this.getRandomColors();
+                this.drawNext();
+
+                const ax = this.activePair.axis.x;
+                const ay = this.activePair.axis.y;
+                if (this.grid[ay][ax] !== null) {
+                    this.gameState = STATE.GAME_OVER;
+                }
+
+                // AI思考の判定ロジック: gameStateがGAME_OVERでない限り、新ペア出現時に確実に思考を開始するように修正
+                if (this.isAI && this.gameState !== STATE.GAME_OVER) {
+                    const settings = DIFFICULTY_SETTINGS[this.difficulty];
+                    this.aiActionCooldown = performance.now() + settings.thinkingDelay;
+                    this.aiMovesQueue = []; // キューのクリア
+                    this.decideAIMove();
+                }
+            }
+
+            // --- 進化型AI思考アルゴリズム（操作キュー自動構築） ---
+            decideAIMove() {
+                let bestScore = -999999;
+                let bestX = 2;
+                let bestDir = 0;
+
+                const c1 = this.activePair.axis.colorId;
+                const c2 = this.activePair.child.colorId;
+
+                const settings = DIFFICULTY_SETTINGS[this.difficulty];
+                // 難易度に応じた配置ミスのシミュレート
+                const makeMistake = Math.random() < settings.randomMoveChance;
+
+                const possibleMoves = [];
+
+                // 全ての列(0〜5)と回転(0〜3)から最適な組み合わせを探索
+                for (let x = 0; x < COLS; x++) {
+                    for (let d = 0; d < 4; d++) {
+                        if (this.activePair.isValidMove(x, GHOST_ROWS, d, this.grid)) {
+                            const vec = this.activePair.getDirVector(d);
+                            const ax = x;
+                            const cx = x + vec.x;
+
+                            // 範囲チェック
+                            if (cx < 0 || cx >= COLS) continue;
+
+                            // 着地y予測（軸と子の関係をシミュレート）
+                            let ay = 0;
+                            let cy = 0;
+
+                            if (vec.y === 0) {
+                                ay = this.getLandingRow(ax, this.grid);
+                                cy = this.getLandingRow(cx, this.grid);
+                            } else if (vec.y === -1) {
+                                ay = this.getLandingRow(ax, this.grid);
+                                cy = ay - 1;
+                            } else if (vec.y === 1) {
+                                cy = this.getLandingRow(cx, this.grid);
+                                ay = cy - 1;
+                            }
+
+                            // 窒息する（出現口を塞ぐ）ような危険な配置は除外
+                            if (ay < GHOST_ROWS || cy < GHOST_ROWS) continue;
+
+                            let score = 0;
+
+                            // 評価①：高さを低く保つ（フィールド全体の最大高さを抑える）
+                            const peakHeight = Math.max(TOTAL_ROWS - ay, TOTAL_ROWS - cy);
+                            score -= peakHeight * 5;
+
+                            // 評価②：仮想グリッドへのディープコピー配置による連結探索
+                            const tempGrid = Array.from({ length: TOTAL_ROWS }, (_, rIdx) => 
+                                this.grid[rIdx].map(puyo => puyo ? { colorId: puyo.colorId } : null)
+                            );
+                            tempGrid[ay][ax] = { colorId: c1 };
+                            tempGrid[cy][cx] = { colorId: c2 };
+
+                            // DFSで連結数を数える
+                            const connect1 = this.countTempConnect(ax, ay, c1, tempGrid);
+                            const connect2 = this.countTempConnect(cx, cy, c2, tempGrid);
+
+                            // 4つ繋がって消えるなら劇的な加点
+                            if (connect1 >= 4) score += 2000;
+                            else score += connect1 * 12; // 繋がる可能性が高い形を優先
+
+                            if (connect2 >= 4) score += 2000;
+                            else score += connect2 * 12;
+
+                            // 隣接するおじゃまぷよを消せる場合にボーナス
+                            score += this.countAdjacentGarbageBonus(ax, ay, tempGrid) * 40;
+                            score += this.countAdjacentGarbageBonus(cx, cy, tempGrid) * 40;
+
+                            // 評価③：中央にまとめてタワーを作らないように、平坦化を好むボーナス
+                            score += (3 - Math.abs(x - 2.5)) * 2;
+
+                            possibleMoves.push({ x, dir: d, score });
+                        }
+                    }
+                }
+
+                if (possibleMoves.length > 0) {
+                    if (makeMistake) {
+                        // 意図的なミス選択（やさしい/ふつうモード用）
+                        const randomIdx = Math.floor(Math.random() * possibleMoves.length);
+                        bestX = possibleMoves[randomIdx].x;
+                        bestDir = possibleMoves[randomIdx].dir;
+                    } else {
+                        // スコア順にソートし最高評価を選択
+                        possibleMoves.sort((a, b) => b.score - a.score);
+                        bestX = possibleMoves[0].x;
+                        bestDir = possibleMoves[0].dir;
+                    }
+                }
+
+                // --- 操作コマンドキュー（Moves Queue）の構築 ---
+                // 1. 回転を目標に合わせる
+                // 最短手数を計算
+                let currentDir = 0;
+                let rotCount = bestDir - currentDir;
+                if (rotCount < 0) rotCount += 4;
+
+                if (rotCount === 3) {
+                    this.aiMovesQueue.push('rot-l'); // 3回右回転するより1回左回転
+                } else {
+                    for (let i = 0; i < rotCount; i++) {
+                        this.aiMovesQueue.push('rot-r');
+                    }
+                }
+
+                // 2. 左右位置を目標に合わせる
+                let currentX = 2;
+                const diffX = bestX - currentX;
+                if (diffX > 0) {
+                    for (let i = 0; i < diffX; i++) {
+                        this.aiMovesQueue.push('right');
+                    }
+                } else if (diffX < 0) {
+                    for (let i = 0; i < Math.abs(diffX); i++) {
+                        this.aiMovesQueue.push('left');
+                    }
+                }
+            }
+
+            // 仮盤面でおじゃまぷよを巻き込めるかをチェック
+            countAdjacentGarbageBonus(x, y, tempGrid) {
+                let count = 0;
+                const dirs = [{dx:1, dy:0}, {dx:-1, dy:0}, {dx:0, dy:1}, {dx:0, dy:-1}];
+                for (let d of dirs) {
+                    const nx = x + d.dx;
+                    const ny = y + d.dy;
+                    if (nx >= 0 && nx < COLS && ny >= GHOST_ROWS && ny < TOTAL_ROWS) {
+                        const target = tempGrid[ny][nx];
+                        if (target && target.colorId === 5) {
+                            count++;
+                        }
+                    }
+                }
+                return count;
+            }
+
+            // 仮盤面での連結数をDFS（深さ優先探索）でカウント
+            countTempConnect(startX, startY, colorId, tempGrid) {
+                const visited = Array.from({ length: TOTAL_ROWS }, () => Array(COLS).fill(false));
+                let count = 0;
+
+                const dfs = (x, y) => {
+                    visited[y][x] = true;
+                    count++;
+
+                    const dirs = [{dx:1, dy:0}, {dx:-1, dy:0}, {dx:0, dy:1}, {dx:0, dy:-1}];
+                    for (let d of dirs) {
+                        const nx = x + d.dx;
+                        const ny = y + d.dy;
+                        if (nx >= 0 && nx < COLS && ny >= GHOST_ROWS && ny < TOTAL_ROWS) {
+                            if (!visited[ny][nx] && tempGrid[ny][nx] && tempGrid[ny][nx].colorId === colorId) {
+                                dfs(nx, ny);
+                            }
+                        }
+                    }
+                };
+
+                dfs(startX, startY);
+                return count;
+            }
+
+            getLandingRow(x, grid) {
+                for (let y = GHOST_ROWS; y < TOTAL_ROWS; y++) {
+                    if (grid[y][x] !== null) {
+                        return y - 1;
+                    }
+                }
+                return TOTAL_ROWS - 1;
+            }
+
+            // キュー駆動型AIキーエミュレーション
+            updateAI(timestamp) {
+                if (this.gameState !== STATE.PLAYING) return;
+                if (timestamp < this.aiActionCooldown) return;
+
+                const settings = DIFFICULTY_SETTINGS[this.difficulty];
+
+                if (this.aiMovesQueue.length > 0) {
+                    // キューから1ステップを取り出して実行
+                    const nextMove = this.aiMovesQueue.shift();
+                    switch (nextMove) {
+                        case 'left':
+                            this.activePair.moveLeft(this.grid);
+                            break;
+                        case 'right':
+                            this.activePair.moveRight(this.grid);
+                            break;
+                        case 'rot-r':
+                            this.activePair.rotate(true, this.grid);
+                            break;
+                        case 'rot-l':
+                            this.activePair.rotate(false, this.grid);
+                            break;
+                    }
+                    // 操作後のクールダウン（カタカタ動く人間らしさを再現）
+                    this.aiActionCooldown = timestamp + settings.aiDelay;
+                    // 操作中は自動自由落下が誤って発生しないようにタイマーをリセット
+                    this.lastDropTime = timestamp;
+                } else {
+                    // すべての左右・回転位置調整が完了したら、スムーズに落下させる（下キー連打をエミュレート）
+                    // 難易度が高いほど、この落下スピードが早くなります
+                    const fastDropInterval = this.difficulty === 'hard' ? 30 : (this.difficulty === 'normal' ? 100 : 250);
+                    if (timestamp - this.lastDropTime > fastDropInterval) {
+                        const moved = this.activePair.moveDown(this.grid);
+                        if (!moved) {
+                            this.lockPair();
+                        }
+                        this.lastDropTime = timestamp;
+                    }
+                }
+            }
+
+            // --- アップデート処理 ---
+            update(timestamp) {
+                if (this.gameState === STATE.PLAYING) {
+                    if (this.isAI) {
+                        this.updateAI(timestamp);
+                    }
+
+                    const elapsed = timestamp - this.lastDropTime;
+                    if (elapsed > this.dropInterval) {
+                        const moved = this.activePair.moveDown(this.grid);
+                        if (!moved) {
+                            this.lockPair();
+                        }
+                        this.lastDropTime = timestamp;
+                    }
+                } 
+                else if (this.gameState === STATE.DROPPING) {
+                    const dropped = this.applyGravity();
+                    if (!dropped) {
+                        this.checkMatches();
+                    }
+                } 
+                else if (this.gameState === STATE.CLEARING) {
+                    if (timestamp - this.stateTimer > 400) {
+                        this.deleteMatchedPuyos();
+                        this.gameState = STATE.DROPPING;
+                    }
+                }
+                else if (this.gameState === STATE.GARBAGE) {
+                    this.dropGarbage();
+                }
+            }
+
+            lockPair() {
+                if (!this.activePair) return;
+                const ax = this.activePair.axis.x;
+                const ay = this.activePair.axis.y;
+                const cx = this.activePair.child.x;
+                const cy = this.activePair.child.y;
+
+                this.grid[ay][ax] = this.activePair.axis;
+                this.grid[cy][cx] = this.activePair.child;
+
+                this.activePair = null;
+                this.chainCount = 0;
+                this.gameState = STATE.DROPPING;
+            }
+
+            applyGravity() {
+                let movedAny = false;
+                for (let y = TOTAL_ROWS - 2; y >= 0; y--) {
+                    for (let x = 0; x < COLS; x++) {
+                        const puyo = this.grid[y][x];
+                        if (puyo !== null && this.grid[y+1][x] === null) {
+                            this.grid[y+1][x] = puyo;
+                            this.grid[y][x] = null;
+                            movedAny = true;
+                        }
+                    }
+                }
+                return movedAny;
+            }
+
+            checkMatches() {
+                let visited = Array.from({ length: TOTAL_ROWS }, () => Array(COLS).fill(false));
+                let foundMatch = false;
+                this.clearedPuyos = [];
+
+                // 接続をクリア
+                for (let y = 0; y < TOTAL_ROWS; y++) {
+                    for (let x = 0; x < COLS; x++) {
+                        if (this.grid[y][x]) {
+                            this.grid[y][x].connects = { top: false, right: false, bottom: false, left: false };
+                        }
+                    }
+                }
+
+                for (let y = GHOST_ROWS; y < TOTAL_ROWS; y++) {
+                    for (let x = 0; x < COLS; x++) {
+                        const startPuyo = this.grid[y][x];
+                        if (startPuyo !== null && startPuyo.colorId !== 5 && !visited[y][x]) {
+                            
+                            const connectedGroup = [];
+                            const colorId = startPuyo.colorId;
+                            
+                            const dfs = (cx, cy) => {
+                                visited[cy][cx] = true;
+                                connectedGroup.push({ x: cx, y: cy });
+
+                                const dirs = [
+                                    { dx: 0, dy: -1, p: 'top' },
+                                    { dx: 1, dy: 0, p: 'right' },
+                                    { dx: 0, dy: 1, p: 'bottom' },
+                                    { dx: -1, dy: 0, p: 'left' }
+                                ];
+
+                                for (let d of dirs) {
+                                    const nx = cx + d.dx;
+                                    const ny = cy + d.dy;
+                                    
+                                    if (nx >= 0 && nx < COLS && ny >= GHOST_ROWS && ny < TOTAL_ROWS) {
+                                        const neighbor = this.grid[ny][nx];
+                                        if (neighbor && neighbor.colorId === colorId) {
+                                            this.grid[cy][cx].connects[d.p] = true;
+                                            if (!visited[ny][nx]) {
+                                                dfs(nx, ny);
+                                            }
+                                        }
+                                    }
+                                }
+                            };
+
+                            dfs(x, y);
+
+                            if (connectedGroup.length >= 4) {
+                                foundMatch = true;
+                                connectedGroup.forEach(pos => {
+                                    this.grid[pos.y][pos.x].isMatched = true;
+                                    this.clearedPuyos.push(pos);
+                                    this.markAdjacentGarbage(pos.x, pos.y);
+                                });
+                            }
+                        }
+                    }
+                }
+
+                if (foundMatch) {
+                    this.chainCount++;
+                    this.calculateScore(this.clearedPuyos.length, this.chainCount);
+                    this.gameState = STATE.CLEARING;
+                    this.stateTimer = performance.now();
+                } else {
+                    // 連鎖終了後におじゃまぷよを降らせる
+                    if (this.garbageCount > 0) {
+                        this.gameState = STATE.GARBAGE;
+                    } else {
+                        // 2回目以降のスポーン時に、確実にAIの思考が開始されるよう状態更新の順序を修正
+                        if (this.gameState !== STATE.GAME_OVER) {
+                            this.gameState = STATE.PLAYING;
+                        }
+                        this.spawnPair();
+                    }
+                }
+            }
+
+            markAdjacentGarbage(x, y) {
+                const dirs = [{dx:1, dy:0}, {dx:-1, dy:0}, {dx:0, dy:1}, {dx:0, dy:-1}];
+                for (let d of dirs) {
+                    const nx = x + d.dx;
+                    const ny = y + d.dy;
+                    if (nx >= 0 && nx < COLS && ny >= GHOST_ROWS && ny < TOTAL_ROWS) {
+                        const target = this.grid[ny][nx];
+                        if (target && target.colorId === 5) {
+                            target.isMatched = true;
+                        }
+                    }
+                }
+            }
+
+            deleteMatchedPuyos() {
+                for (let y = 0; y < TOTAL_ROWS; y++) {
+                    for (let x = 0; x < COLS; x++) {
+                        if (this.grid[y][x] && this.grid[y][x].isMatched) {
+                            this.grid[y][x] = null;
+                        }
+                    }
+                }
+                this.clearedPuyos = [];
+            }
+
+            calculateScore(puyoCount, chain) {
+                const chainBonuses = [0, 0, 8, 16, 32, 64, 96, 128, 160, 192, 224, 256, 288, 320, 352, 384];
+                const chainBonus = chainBonuses[Math.min(chain, chainBonuses.length - 1)];
+                const countBonus = puyoCount >= 11 ? 10 : (puyoCount - 4);
+                const multiplier = Math.max(1, chainBonus + countBonus);
+                
+                const addScore = (puyoCount * 10) * multiplier;
+                this.score += addScore;
+                
+                this.scoreEl.textContent = this.score;
+                this.chainEl.textContent = this.chainCount;
+
+                // おじゃまぷよを生成し、対戦相手に送る（120点ごとにおじゃまぷよ1個）
+                let garbageSent = Math.floor(addScore / 120);
+                if (garbageSent > 0 && this.opponent) {
+                    this.opponent.receiveGarbage(garbageSent);
+                }
+            }
+
+            receiveGarbage(amount) {
+                this.garbageCount += amount;
+                this.updateGarbageUI();
+            }
+
+            updateGarbageUI() {
+                this.warningEl.innerHTML = '';
+                const limit = Math.min(this.garbageCount, 18); // 最大18個まで表示
+                for (let i = 0; i < limit; i++) {
+                    const dot = document.createElement('div');
+                    dot.className = 'garbage-dot';
+                    this.warningEl.appendChild(dot);
+                }
+            }
+
+            dropGarbage() {
+                const amount = Math.min(this.garbageCount, 30); // 一度に最大5段分降らせる
+                this.garbageCount -= amount;
+                this.updateGarbageUI();
+
+                let columns = [0, 1, 2, 3, 4, 5].sort(() => Math.random() - 0.5);
+
+                for (let i = 0; i < amount; i++) {
+                    const col = columns[i % COLS];
+                    if (this.grid[GHOST_ROWS][col] === null) {
+                        this.grid[GHOST_ROWS][col] = new Puyo(5);
+                    }
+                }
+
+                this.gameState = STATE.DROPPING;
+            }
+
+            draw() {
+                this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+
+                let animProgress = 0;
+                if (this.gameState === STATE.CLEARING) {
+                    animProgress = Math.min(1, (performance.now() - this.stateTimer) / 400);
+                }
+
+                // フィールドのぷよ描画
+                for (let y = GHOST_ROWS; y < TOTAL_ROWS; y++) {
+                    for (let x = 0; x < COLS; x++) {
+                        const puyo = this.grid[y][x];
+                        if (puyo !== null) {
+                            this.drawSinglePuyo(
+                                this.ctx, 
+                                x, 
+                                y - GHOST_ROWS, 
+                                puyo.colorId, 
+                                puyo.connects, 
+                                puyo.isMatched, 
+                                animProgress
+                            );
+                        }
+                    }
+                }
+
+                // 操作中ぷよ描画
+                if (this.gameState === STATE.PLAYING && this.activePair) {
+                    const ax = this.activePair.axis;
+                    const cx = this.activePair.child;
+
+                    if (ax.y >= GHOST_ROWS) {
+                        this.drawSinglePuyo(this.ctx, ax.x, ax.y - GHOST_ROWS, ax.colorId, null, false, 0);
+                    }
+                    if (cx.y >= GHOST_ROWS) {
+                        this.drawSinglePuyo(this.ctx, cx.x, cx.y - GHOST_ROWS, cx.colorId, null, false, 0);
+                    }
+                }
+            }
+
+            drawSinglePuyo(ctx, x, y, colorId, connects, isMatched, animProgress) {
+                const px = x * BLOCK_SIZE;
+                const py = y * BLOCK_SIZE;
+                const cx = px + BLOCK_SIZE / 2;
+                const cy = py + BLOCK_SIZE / 2;
+                let radius = BLOCK_SIZE / 2 - 2;
+
+                if (isMatched) {
+                    radius *= (1 - animProgress);
+                    if (radius <= 0) return;
+                }
+
+                ctx.save();
+                ctx.beginPath();
+                
+                const r = radius;
+                const offset = 3;
+                const top = connects?.top ? -offset : 0;
+                const right = connects?.right ? offset : 0;
+                const bottom = connects?.bottom ? offset : 0;
+                const left = connects?.left ? -offset : 0;
+
+                ctx.fillStyle = COLORS[colorId];
+                
+                ctx.moveTo(cx + left, cy - r);
+                ctx.quadraticCurveTo(cx, cy - r + top, cx + r + right, cy - r);
+                ctx.quadraticCurveTo(cx + r + right, cy, cx + r + right, cy + r + bottom);
+                ctx.quadraticCurveTo(cx, cy + r + bottom, cx - r + left, cy + r);
+                ctx.quadraticCurveTo(cx - r + left, cy, cx - r + left, cy - r);
+                ctx.closePath();
+                ctx.fill();
+
+                if (colorId === 5) {
+                    // おじゃまぷよデコレーション
+                    ctx.fillStyle = '#64748b';
+                    ctx.beginPath();
+                    ctx.arc(cx, cy, radius * 0.5, 0, Math.PI * 2);
+                    ctx.fill();
+
+                    if (radius > 5) {
+                        ctx.strokeStyle = '#1e293b';
+                        ctx.lineWidth = 1.5;
+                        ctx.beginPath();
+                        ctx.moveTo(cx - 3, cy - 2); ctx.lineTo(cx - 1, cy);
+                        ctx.moveTo(cx + 3, cy - 2); ctx.lineTo(cx + 1, cy);
+                        ctx.stroke();
+                    }
+                } else {
+                    // 立体感のハイライト
+                    if (radius > 5) {
+                        ctx.beginPath();
+                        ctx.arc(cx - radius/3, cy - radius/3, radius/4, 0, Math.PI * 2);
+                        ctx.fillStyle = 'rgba(255, 255, 255, 0.5)';
+                        ctx.fill();
+                    }
+
+                    // 目
+                    if (radius > 7 && !isMatched) {
+                        ctx.fillStyle = '#ffffff';
+                        ctx.beginPath();
+                        ctx.arc(cx - 4, cy - 1, 3, 0, Math.PI * 2);
+                        ctx.arc(cx + 4, cy - 1, 3, 0, Math.PI * 2);
+                        ctx.fill();
+
+                        ctx.fillStyle = '#000000';
+                        ctx.beginPath();
+                        ctx.arc(cx - 4, cy - 1, 1.5, 0, Math.PI * 2);
+                        ctx.arc(cx + 4, cy - 1, 1.5, 0, Math.PI * 2);
+                        ctx.fill();
+                    }
+                }
+                ctx.restore();
+            }
+
+            drawNext() {
+                this.nextCtx.clearRect(0, 0, this.nextCanvas.width, this.nextCanvas.height);
+                const blockS = 14;
+                const cx = this.nextCanvas.width / 2;
+                
+                const drawMini = (ctx, x, y, colorId) => {
+                    ctx.save();
+                    ctx.beginPath();
+                    ctx.arc(x, y, blockS / 2 - 1, 0, Math.PI * 2);
+                    ctx.fillStyle = COLORS[colorId];
+                    ctx.fill();
+                    ctx.restore();
+                };
+
+                drawMini(this.nextCtx, cx, 15, this.nextColors.child);
+                drawMini(this.nextCtx, cx, 15 + blockS + 4, this.nextColors.axis);
+            }
+        }
+
+        // --- 全体管理ゲームコディネーター ---
+        class GameCoordinator {
+            constructor() {
+                this.modal = document.getElementById('game-modal');
+                this.modalTitle = document.getElementById('modal-title');
+                this.modalDesc = document.getElementById('modal-desc');
+                this.startBtn = document.getElementById('start-btn');
+
+                this.selectedDifficulty = 'normal';
+
+                this.player = null;
+                this.com = null;
+                this.isLoopRunning = false;
+
+                this.initSystemEvents();
+            }
+
+            initSystemEvents() {
+                this.startBtn.addEventListener('click', () => this.launchGame());
+
+                const diffButtons = document.querySelectorAll('#difficulty-selector .diff-btn');
+                diffButtons.forEach(btn => {
+                    btn.addEventListener('click', (e) => {
+                        diffButtons.forEach(b => b.classList.remove('active'));
+                        e.target.classList.add('active');
+                        this.selectedDifficulty = e.target.getAttribute('data-diff');
+                    });
+                });
+
+                // プレイヤーのキーボード操作
+                document.addEventListener('keydown', (e) => {
+                    if (!this.player || this.player.gameState !== STATE.PLAYING) return;
+
+                    switch(e.key.toLowerCase()) {
+                        case 'arrowleft':
+                            this.player.activePair.moveLeft(this.player.grid);
+                            break;
+                        case 'arrowright':
+                            this.player.activePair.moveRight(this.player.grid);
+                            break;
+                        case 'arrowdown':
+                            this.player.activePair.moveDown(this.player.grid);
+                            break;
+                        case 'z':
+                            this.player.activePair.rotate(false, this.player.grid);
+                            break;
+                        case 'x':
+                            this.player.activePair.rotate(true, this.player.grid);
+                            break;
+                    }
+                });
+
+                // スマートフォン対応タッチパッド操作
+                const actions = {
+                    'btn-left': () => this.player?.activePair?.moveLeft(this.player.grid),
+                    'btn-right': () => this.player?.activePair?.moveRight(this.player.grid),
+                    'btn-down': () => this.player?.activePair?.moveDown(this.player.grid),
+                    'btn-rot-l': () => this.player?.activePair?.rotate(false, this.player.grid),
+                    'btn-rot-r': () => this.player?.activePair?.rotate(true, this.player.grid)
+                };
+
+                Object.entries(actions).forEach(([id, handler]) => {
+                    const targetBtn = document.getElementById(id);
+                    let intervalTimer = null;
+
+                    const triggerStart = (e) => {
+                        e.preventDefault();
+                        if (!this.player || this.player.gameState !== STATE.PLAYING) return;
+                        handler();
+                        
+                        if (id === 'btn-left' || id === 'btn-right' || id === 'btn-down') {
+                            if (intervalTimer) clearInterval(intervalTimer);
+                            intervalTimer = setInterval(handler, 100);
+                        }
+                    };
+
+                    const triggerEnd = () => {
+                        if (intervalTimer) {
+                            clearInterval(intervalTimer);
+                            intervalTimer = null;
+                        }
+                    };
+
+                    targetBtn.addEventListener('touchstart', triggerStart, { passive: false });
+                    targetBtn.addEventListener('touchend', triggerEnd);
+                    targetBtn.addEventListener('touchcancel', triggerEnd);
+
+                    targetBtn.addEventListener('mousedown', (e) => {
+                        e.preventDefault();
+                        if (!this.player || this.player.gameState !== STATE.PLAYING) return;
+                        handler();
+                    });
+                });
+
+                window.addEventListener('resize', () => {
+                    if (this.player) this.player.resizeCanvas();
+                    if (this.com) this.com.resizeCanvas();
+                });
+            }
+
+            launchGame() {
+                this.modal.classList.remove('active');
+
+                this.player = new BoardManager('board-player', 'next-player', 'score-player', 'chain-player', 'warning-player', false, this.selectedDifficulty);
+                this.com = new BoardManager('board-com', 'next-com', 'score-com', 'chain-com', 'warning-com', true, this.selectedDifficulty);
+
+                this.player.opponent = this.com;
+                this.com.opponent = this.player;
+
+                if (!this.isLoopRunning) {
+                    this.isLoopRunning = true;
+                    requestAnimationFrame((t) => this.runLoop(t));
+                }
+            }
+
+            runLoop(timestamp) {
+                if (!this.isLoopRunning) return;
+
+                this.player.update(timestamp);
+                this.com.update(timestamp);
+
+                this.player.draw();
+                this.com.draw();
+
+                if (this.player.gameState === STATE.GAME_OVER && this.com.gameState === STATE.GAME_OVER) {
+                    this.finishGame("DRAW", "引き分け！両者窒息！");
+                } else if (this.player.gameState === STATE.GAME_OVER) {
+                    this.finishGame("YOU LOSE", "COM AIの勝利！");
+                } else if (this.com.gameState === STATE.GAME_OVER) {
+                    this.finishGame("YOU WIN!", "お見事！プレイヤーの勝利！");
+                } else {
+                    requestAnimationFrame((t) => this.runLoop(t));
+                }
+            }
+
+            finishGame(titleText, descText) {
+                this.isLoopRunning = false;
+                this.modalTitle.textContent = titleText;
+                this.modalDesc.textContent = descText;
+                this.startBtn.textContent = "再戦する";
+                this.modal.classList.add('active');
+            }
+        }
+
+        window.addEventListener('DOMContentLoaded', () => {
+            new GameCoordinator();
+        });
+    </script>
+</body>
+</html>
